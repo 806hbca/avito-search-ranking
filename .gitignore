@@ -1,0 +1,38 @@
+# Датасеты и подготовленные признаки
+/data/
+/case/train.csv
+/case/train.csv.gz
+/case/test.csv
+/case/test.csv.gz
+/case/sample_submission.csv
+
+# Модели, кэши и результаты прогонов
+/.model-cache/
+catboost_info/
+*.cbm
+/solution_predictions.csv
+/submission.csv
+/submission-top10.txt
+
+# Виртуальные окружения и кэши Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Локальные переменные окружения
+.env
+.env.*
+!.env.example
+!.env.sample
+!.env.template
+
+# Jupyter, IDE и системные файлы
+.ipynb_checkpoints/
+.idea/
+Thumbs.db
+Desktop.ini
+.DS_Store

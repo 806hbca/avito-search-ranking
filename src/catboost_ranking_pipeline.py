@@ -199,32 +199,35 @@ def next_output_path(directory, prefix, suffix):
     return directory / f"{prefix}_{index}{suffix}"
 
 
-def write_predictions(ordered_pairs, positions, scores, directory):
-    """Write scores in template order. Never replace a previous run."""
-    predictions = ordered_pairs.assign(score=scores[positions])
+def _scored_pairs(test_pairs, scores):
+    """Keep the original test row order and assign one score per unique pair."""
+    scores = np.asarray(scores, dtype=float)
+    if scores.shape != (len(test_pairs),) or not np.isfinite(scores).all():
+        raise ValueError("Для каждой пары нужен один конечный score")
+    pairs = test_pairs[KEYS].reset_index(drop=True).astype("string[pyarrow]")
+    if pairs.empty or pairs.isna().any().any() or pairs.duplicated().any():
+        raise ValueError("В тесте нужны уникальные пары search_id и item_id без пропусков")
+    return pairs.assign(score=scores)
+
+
+def write_predictions(test_pairs, scores, directory):
+    """Save a numbered experiment without replacing a previous run."""
+    predictions = _scored_pairs(test_pairs, scores)
     destination = next_output_path(directory, "submission", ".csv")
     predictions.to_csv(destination, mode="x", index=False, encoding="utf-8")
     return predictions, destination
 
 
-def write_submission(ordered_pairs, positions, scores, destination=SUBMISSION_CSV):
-    """Validate a staged CSV in template order before replacing the final file."""
-    scores = np.asarray(scores, dtype=float)
-    if scores.shape != (len(ordered_pairs),) or not np.isfinite(scores).all():
-        raise ValueError("Для каждой пары нужен один конечный score")
-    if ordered_pairs[KEYS].isna().any().any() or ordered_pairs.duplicated(KEYS).any():
-        raise ValueError("Шаблон содержит пропуски или повторяющиеся пары")
-    if not np.array_equal(np.sort(positions), np.arange(len(scores))):
-        raise ValueError("Порядок строк шаблона не соответствует тестовой выборке")
-    expected = ordered_pairs[KEYS].reset_index(drop=True).astype("string[pyarrow]")
-    result = expected.assign(score=scores[positions])
+def write_submission(test_pairs, scores, destination=SUBMISSION_CSV):
+    """Validate a staged CSV in test order before replacing the final file."""
+    result = _scored_pairs(test_pairs, scores)
     destination.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=destination.parent) as temp:
         staged = Path(temp) / destination.name
         result.to_csv(staged, index=False, encoding="utf-8")
         saved = pd.read_csv(staged, dtype={k: "string[pyarrow]" for k in KEYS},
                             float_precision="round_trip")
-        if (list(saved) != [*KEYS, "score"] or not saved[KEYS].equals(expected)
+        if (list(saved) != [*KEYS, "score"] or not saved[KEYS].equals(result[KEYS])
                 or not np.array_equal(saved.score, result.score)):
             raise ValueError("Проверка итогового CSV не пройдена")
         staged.replace(destination)

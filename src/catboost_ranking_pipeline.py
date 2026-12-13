@@ -42,7 +42,8 @@ def file_hash(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def read_base():
+def read_base(*, include_validation=False):
+    """Keep the saved split. Only model selection needs a validation subset."""
     frame = pd.read_parquet(
         BASE, columns=[*KEYS, "target", "split", *BASE_FEATURES], dtype_backend="pyarrow",
     )
@@ -56,13 +57,15 @@ def read_base():
     test = frame.split.eq("test").to_numpy()
     if not (train ^ test).all() or not (train == train[starts][codes]).all():
         raise ValueError("A search belongs to more than one split")
-    inner, validation = train_test_split(
-        np.flatnonzero(train[starts]), test_size=0.20, random_state=SEED,
-    )
-    val = np.isin(codes, validation)
-    fit = train & ~val
-    assert len(inner) == np.unique(codes[fit]).size and not (val & test).any()
-    masks = dict(fit=fit, val=val, train=train, test=test, all=train | test)
+    masks = dict(train=train, test=test, all=train | test)
+    if include_validation:
+        inner, validation = train_test_split(
+            np.flatnonzero(train[starts]), test_size=0.20, random_state=SEED,
+        )
+        val = np.isin(codes, validation)
+        fit = train & ~val
+        assert len(inner) == np.unique(codes[fit]).size and not (val & test).any()
+        masks.update(fit=fit, val=val)
     return frame, masks
 
 
@@ -185,6 +188,24 @@ def predict_at(fitted, data, checkpoints):
             scores = model.predict(pool, **options)
         assert len(scores) == len(data) and np.isfinite(scores).all()
         yield int(trees), scores
+
+
+def blend_scores(parts, group_ids, *, probability_models=()):
+    """Average standardized scores within each search, with one vote per model family."""
+    if len(parts) == 1:
+        return next(iter(parts.values()))
+    group = pd.factorize(group_ids, sort=False)[0]
+    count = np.bincount(group)
+    result = np.zeros(len(group))
+    for label, scores in parts.items():
+        values = np.asarray(scores, dtype=float)
+        if label in probability_models:
+            proba = values.clip(1e-8, 1 - 1e-8)
+            values = np.log(proba / (1 - proba))
+        centered = values - (np.bincount(group, weights=values) / count)[group]
+        sd = np.sqrt(np.bincount(group, weights=centered ** 2) / count)
+        result += centered / np.maximum(sd[group], 1e-8)
+    return result / len(parts)
 
 
 def next_output_path(directory, prefix, suffix):

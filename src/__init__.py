@@ -8,7 +8,7 @@ SUBMISSION_CSV = PROJECT_ROOT / "predictions" / "submission.csv"
 
 
 def input_csv(name):
-    """Prefer data/ and accept the organizer's original CSV or CSV.GZ files."""
+    """Look for CSV or CSV.GZ input in data/ first, then in case/."""
     for folder in (DATA_DIR, PROJECT_ROOT / "case"):
         for suffix in (".csv", ".csv.gz"):
             path = folder / f"{name}{suffix}"

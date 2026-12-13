@@ -10,9 +10,8 @@
 /.model-cache/
 catboost_info/
 *.cbm
-/solution_predictions.csv
-/submission.csv
-/submission-top10.txt
+/predictions/
+/submissions/
 
 # Виртуальные окружения и кэши Python
 .venv/

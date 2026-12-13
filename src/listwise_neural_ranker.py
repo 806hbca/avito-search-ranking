@@ -10,8 +10,8 @@ import pandas as pd
 import torch
 from torch import nn
 
-from ranking_model import CACHE, BASE_FEATURES, CATS, ideal_dcg, file_hash
-from ranking_features import CORE, PEERS
+from .catboost_ranking_pipeline import CACHE, BASE_FEATURES, CATS, ideal_dcg, file_hash
+from .advanced_feature_engineering import CORE, PEERS
 
 NUMERIC = [c for c in BASE_FEATURES + CORE + PEERS if c not in CATS]
 LOGS = {

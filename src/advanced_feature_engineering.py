@@ -11,9 +11,9 @@ import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from ranking_model import BASE, CACHE, KEYS, file_hash
+from .catboost_ranking_pipeline import BASE, CACHE, KEYS, file_hash
 
-TRAIN = Path("data/train.csv")
+TRAIN = BASE.parent / "train.csv"
 VECTORS = [f"title_user2_{i:02d}" for i in range(1, 33)]
 INPUT = [
     "pctr", "price", "item_age_days", "query_title_cosine", "user_item_views_7d",

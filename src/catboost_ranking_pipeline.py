@@ -13,8 +13,10 @@ import pandas as pd
 from catboost import CatBoostClassifier, CatBoostRanker, Pool
 from sklearn.model_selection import train_test_split
 
-BASE = Path("data/clasif_user2_features.parquet")
-CACHE = Path(".model-cache/ndcg")
+from . import PROJECT_ROOT
+
+BASE = PROJECT_ROOT / "data/train_user2_features.parquet"
+CACHE = PROJECT_ROOT / ".model-cache/ndcg"
 CATS = ["category", "location_id"]
 KEYS = ["search_id", "item_id"]
 BASE_FEATURES = [
@@ -182,3 +184,23 @@ def predict_at(fitted, data, checkpoints):
             scores = model.predict(pool, **options)
         assert len(scores) == len(data) and np.isfinite(scores).all()
         yield int(trees), scores
+
+
+def next_output_path(directory, prefix, suffix):
+    """Choose the next number for files matching prefix_N.suffix in this directory."""
+    directory = Path(directory)
+    directory.mkdir(parents=True, exist_ok=True)
+    numbers = (
+        path.stem[len(prefix) + 1:]
+        for path in directory.glob(f"{prefix}_*{suffix}") if path.is_file()
+    )
+    index = max((int(n) for n in numbers if n.isdecimal()), default=0) + 1
+    return directory / f"{prefix}_{index}{suffix}"
+
+
+def write_predictions(ordered_pairs, positions, scores, directory):
+    """Write scores in template order. Never replace a previous run."""
+    predictions = ordered_pairs.assign(score=scores[positions])
+    destination = next_output_path(directory, "submission", ".csv")
+    predictions.to_csv(destination, mode="x", index=False, encoding="utf-8")
+    return predictions, destination

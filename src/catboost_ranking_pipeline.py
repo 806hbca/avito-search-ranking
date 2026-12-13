@@ -13,9 +13,9 @@ import pandas as pd
 from catboost import CatBoostClassifier, CatBoostRanker, Pool
 from sklearn.model_selection import train_test_split
 
-from . import PROJECT_ROOT
+from . import PROJECT_ROOT, SUBMISSION_CSV, TRAIN_FEATURES
 
-BASE = PROJECT_ROOT / "data/train_user2_features.parquet"
+BASE = TRAIN_FEATURES
 CACHE = PROJECT_ROOT / ".model-cache/ndcg"
 CATS = ["category", "location_id"]
 KEYS = ["search_id", "item_id"]
@@ -119,7 +119,7 @@ def _pool(frame, cols, y=None, group=None):
 
 
 def fit_model(frame, mask, cols, params, *, positives=False, normalize=False,
-              name="model", reuse=True):
+              name="model", reuse=True, source_path=BASE):
     """Only training rows determine labels, quantization and model parameters."""
     idx = np.flatnonzero(mask)
     y = frame.target.to_numpy(dtype=np.int8)[idx]
@@ -133,8 +133,9 @@ def fit_model(frame, mask, cols, params, *, positives=False, normalize=False,
 
     is_classifier = params["loss_function"] in ("CrossEntropy", "MultiClass", "Logloss")
     model_type = CatBoostClassifier if is_classifier else CatBoostRanker
+    source = source_path.stat()
     config = [catboost.__version__, params, cols, positives, normalize, name,
-              BASE.stat().st_size, BASE.stat().st_mtime_ns, hashlib.sha256(idx).hexdigest()]
+              source.st_size, source.st_mtime_ns, hashlib.sha256(idx).hexdigest()]
     key = hashlib.sha256(json.dumps(config, sort_keys=True).encode()).hexdigest()[:16]
     folder = CACHE / f"{name}-{key}"
     model_path, borders_path = folder / "rank.cbm", folder / "borders.tsv"
@@ -204,3 +205,27 @@ def write_predictions(ordered_pairs, positions, scores, directory):
     destination = next_output_path(directory, "submission", ".csv")
     predictions.to_csv(destination, mode="x", index=False, encoding="utf-8")
     return predictions, destination
+
+
+def write_submission(ordered_pairs, positions, scores, destination=SUBMISSION_CSV):
+    """Validate a staged CSV in template order before replacing the final file."""
+    scores = np.asarray(scores, dtype=float)
+    if scores.shape != (len(ordered_pairs),) or not np.isfinite(scores).all():
+        raise ValueError("Для каждой пары нужен один конечный score")
+    if ordered_pairs[KEYS].isna().any().any() or ordered_pairs.duplicated(KEYS).any():
+        raise ValueError("Шаблон содержит пропуски или повторяющиеся пары")
+    if not np.array_equal(np.sort(positions), np.arange(len(scores))):
+        raise ValueError("Порядок строк шаблона не соответствует тестовой выборке")
+    expected = ordered_pairs[KEYS].reset_index(drop=True).astype("string[pyarrow]")
+    result = expected.assign(score=scores[positions])
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=destination.parent) as temp:
+        staged = Path(temp) / destination.name
+        result.to_csv(staged, index=False, encoding="utf-8")
+        saved = pd.read_csv(staged, dtype={k: "string[pyarrow]" for k in KEYS},
+                            float_precision="round_trip")
+        if (list(saved) != [*KEYS, "score"] or not saved[KEYS].equals(expected)
+                or not np.array_equal(saved.score, result.score)):
+            raise ValueError("Проверка итогового CSV не пройдена")
+        staged.replace(destination)
+    return saved
